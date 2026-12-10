@@ -15,7 +15,7 @@ Every page has:
 3. **View-model hook** (`use<Page>ViewModel`, optional) — combines server data from TanStack Query with UI state from a reducer and returns `{ state, onAction }`.
 4. **State and Action types** — `State` is what the Screen renders. `Action` is a discriminated union on `type` of everything the user can do.
 
-This is the Android Root/Screen + ViewModel split. The differences come from React: there is no ViewModel object that outlives the component, server data lives in the Query cache instead of the ViewModel, and one-off effects are callbacks instead of an event channel.
+There is no view-model object that outlives the component. Server data lives in the Query cache, not in the view-model, and one-off effects are callbacks instead of an event channel.
 
 ---
 
@@ -197,8 +197,8 @@ type NoteListScreenProps = {
 export function NoteListScreen({ state, onAction }: NoteListScreenProps) {
   const { t } = useTranslation('notes')
   return (
-    <main className="px-4 py-6">
-      <h1 className="type-page-title">{t('list.title')}</h1>
+    <main>
+      <h1>{t('list.title')}</h1>
       <ul>
         {state.notes.map((note) => (
           <li key={note.id}>
@@ -230,6 +230,7 @@ export function NoteListScreen({ state, onAction }: NoteListScreenProps) {
 - May use `useTranslation`, `<Link>`, and local state for purely visual concerns.
 - Plain navigation is a `<Link>` in the Screen, not an action (see **react-routing**).
 - Tested with props only, without MSW or a router (see **react-integration-testing**).
+- Its layout, states and copy come from the design. If a state the Screen can reach has no design, ask.
 
 ---
 
@@ -290,6 +291,7 @@ export function NoteForm({ defaultValues, isSubmitting, submitError, onSubmit }:
 ```
 
 - The Zod schema is the single definition of the form's rules. Its error messages are translation keys, turned into text with `useTranslatedError()` (see **react-ui-components**).
+- Validation rules and limits (required fields, max lengths) come from the API contract and the design. Don't make them up. If the two disagree, ask.
 - `core/ui` input components accept `ref` and the props from `register`, so they work with React Hook Form directly.
 - `noValidate` turns off the browser's own validation bubbles, so all messages come from the schema and are translated.
 - Field-level errors from the server (a "title already taken" code) are passed in through React Hook Form's `errors` option and shown on the field.

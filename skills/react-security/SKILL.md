@@ -12,7 +12,8 @@ description: |
 - **XSS is the main threat to an SPA.** Any script that runs on the page can do everything the user can, including reading anything JavaScript can reach. Keep tokens out of JavaScript-readable storage and keep untrusted content from becoming script.
 - **The access token lives in memory only.** Never in `localStorage`, `sessionStorage`, IndexedDB or a JavaScript-readable cookie.
 - **The refresh token never reaches JavaScript.** The backend sets it as an httpOnly cookie, and the browser sends it with refresh and logout requests.
-- **Auth code is security-critical.** Changes to `core/auth` and the HTTP client's auth handling go into their own PR with focused review.
+- **Auth code is security-critical.** Changes to `core/auth` and the HTTP client's auth handling go into their own commits and PRs with focused review.
+- **Don't build auth against a guessed contract.** Endpoint paths, response shapes and cookie behavior come from the API spec. If the backend doesn't support the flow below yet (for example it returns the refresh token in the body), stop and raise it. Never fall back to storing a refresh token in browser storage.
 
 ---
 
@@ -24,10 +25,10 @@ description: |
 | `fetchWithAuth` (auth header, refresh, retry) | `src/core/auth/fetchWithAuth.ts`, used by the HTTP client |
 | Auth calls: log in, register, refresh, log out | `src/core/auth/authApi.ts` |
 | Reacting to the end of a session (clear cache, redirect) | `src/app` |
-| Route guard | `src/app/routes/_authenticated.tsx` (see **react-routing**) |
+| Route guard | a pathless layout route such as `src/app/routes/_authenticated.tsx` (see **react-routing**) |
 | Login and registration screens | a feature, for example `src/features/auth/` |
 
-`core/auth` must not import the HTTP client that uses it. Its own calls use `fetch` directly with `apiBaseUrl` from `core/api/config.ts`, so a failing refresh can't trigger another refresh.
+`core/auth` must not import the HTTP client that uses it. Its own calls use `fetch` directly with `apiBaseUrl` from the API config, so a failing refresh can't trigger another refresh.
 
 ---
 
@@ -40,10 +41,9 @@ description: |
 | Kept in | a module variable in `core/auth` | the browser's cookie jar. JavaScript can't read it |
 | Sent as | `Authorization: Bearer <token>` | the cookie, automatically, on refresh and logout |
 
-- The app and the API share one origin (see **react-routing**), so `fetch` sends the cookie with its default `credentials: 'same-origin'`. Don't set `credentials: 'include'`, and don't add CORS handling.
-- `SameSite=Strict` on a same-origin API means another site can't make the browser send the cookie, which covers CSRF for the refresh and logout endpoints. Never move these endpoints to another origin.
+- With the app and the API on one origin (see **react-routing**), `fetch` sends the cookie with its default `credentials: 'same-origin'`. Don't set `credentials: 'include'`, and don't add CORS handling.
+- `SameSite=Strict` on a same-origin API means another site can't make the browser send the cookie, which covers CSRF for the refresh and logout endpoints. Never move these endpoints to another origin without revisiting CSRF.
 - Never try to read, set or delete the refresh cookie from JavaScript. Logout clears it on the backend.
-- Endpoint paths and response shapes come from the OpenAPI spec (see **react-data-layer**). Don't guess them.
 
 ---
 
@@ -146,7 +146,7 @@ function refreshOnce(): Promise<boolean> {
 
 Each tab has its own in-memory token and its own refresh.
 
-- The backend rotates the refresh token on every use, and all tabs share one cookie. Two tabs refreshing at the same moment would send the same old token, and the second one would fail. Serialize refreshes across tabs with the Web Locks API: `navigator.locks.request('auth-refresh', refreshAccessToken)`. The second tab then sends the already rotated cookie.
+- When the backend rotates the refresh token on every use, all tabs share one cookie. Two tabs refreshing at the same moment would send the same old token, and the second one would fail. Serialize refreshes across tabs with the Web Locks API: `navigator.locks.request('auth-refresh', refreshAccessToken)`. The second tab then sends the already rotated cookie.
 - Logout in one tab ends the session in all tabs. Broadcast it with a `BroadcastChannel`, and call `endSession()` when the message arrives.
 
 ---
@@ -160,7 +160,7 @@ On logout, on a failed refresh, and on a logout broadcast from another tab:
 3. User-scoped data in browser storage (drafts) is removed.
 4. The app navigates to the login page with the current location as `redirect`.
 5. On explicit logout, the backend is told (`authApi.logout()`) so it can revoke the refresh token and clear the cookie.
-6. A session that ended without an explicit logout (failed refresh) shows the login page in its "session expired" state from Figma.
+6. A session that ended without an explicit logout (failed refresh) tells the user the session expired, in whatever form the design shows.
 
 ---
 
@@ -195,6 +195,7 @@ A value like `//evil.example` or `https://evil.example` would otherwise send the
 
 - Every `VITE_` variable is compiled into the bundle and readable by anyone. **No secrets in the frontend.** API keys that must be in the client are public by design (restricted by domain or scope on the provider's side).
 - A value that must stay secret belongs in the backend, behind an endpoint.
+- Build-time values that only the Vite config needs (a proxy target) don't get the `VITE_` prefix.
 
 ---
 
@@ -225,7 +226,8 @@ The hosting config (not the app code) sets the security headers. Keep the app co
 - Login and registration forms use the right `autocomplete` values (`username`, `email`, `current-password`, `new-password`), so password managers work and suggest strong passwords.
 - Password fields are `type="password"`. Never put a password into the URL or search params.
 - Don't block pasting into password fields.
-- Login errors say "email or password is wrong", whatever the backend's details are.
+- Login errors don't reveal whether the account exists ("email or password is wrong"), whatever the backend's details are.
+- Rate limiting (`429`) on login and registration is shown with the message the design has for it, using `Retry-After` when present (see **react-error-handling**).
 
 ---
 
@@ -267,4 +269,4 @@ The hosting config (not the app code) sets the security headers. Keep the app co
 - [ ] Post-login redirects go through `safeRedirectPath`
 - [ ] No `dangerouslySetInnerHTML` outside the sanitizing component, URLs from data go through `safeUrl`
 - [ ] No secrets in `VITE_` variables
-- [ ] Auth changes are in their own PR, with the tests listed above
+- [ ] Auth changes are in their own commits, with the tests listed above

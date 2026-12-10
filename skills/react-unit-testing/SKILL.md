@@ -83,6 +83,7 @@ Walk this every time. Not every category applies to every unit, but you must *co
 - Duplicates, including duplicates that only differ by case or normalization.
 - `sort()`, `reverse()` and `splice()` mutate the input. Did the unit just change its caller's array (or the Query cache)? Use `toSorted`, `toReversed`, `toSpliced`.
 - IDs that don't exist in the list; a mix of existing and missing IDs.
+- Reordering (drag & drop): moving to the first and last position, to the same position, between lists, with an index past the end.
 
 **Reducers and state machines**
 
@@ -98,6 +99,10 @@ Walk this every time. Not every category applies to every unit, but you must *co
 - Extra fields: stripped, not passed through.
 - Dates without an offset, dates with a different offset, invalid dates.
 - Search params edited by hand: unknown values, wrong types, a value repeated twice. Each falls back to its default.
+
+**Security-relevant helpers**
+
+- Redirect and URL checks: `//host`, `/\host`, `https://host`, `javascript:`, mixed case (`JaVaScRiPt:`), leading whitespace and control characters, encoded forms (`%2F%2F`).
 
 ### Step 4 — Distinct angles only
 
@@ -138,7 +143,7 @@ A unit test:
 
 | Test | Kind |
 |---|---|
-| `noteListReducer`, `toNote`, `kindForStatus`, `filterByQuery`, search param schemas, form schemas | ✅ unit (this skill) |
+| Reducers, mappers, status-to-kind mapping, filters, search param schemas, form schemas | ✅ unit (this skill) |
 | A Screen rendered with props, a Root or route with MSW | ❌ component test (**react-integration-testing**) |
 | An API function or the HTTP client against MSW | ❌ integration test (**react-integration-testing**) |
 | A view-model hook through `renderHook` | ❌ component test. Prefer testing it through its Root |
@@ -160,7 +165,7 @@ What unit tests **cannot** show, and integration tests must cover instead: that 
 - **No `vi.mock` of the project's own modules.** If a unit needs a module replaced, it does I/O and belongs in an integration test with MSW, or the I/O should be passed in as a parameter.
 - **Fake time, never real time.** Code under test calls `Date.now()` or `new Date()` freely. Tests pin it with `vi.setSystemTime(new Date('2026-01-15T10:00:00Z'))` and restore with `vi.useRealTimers()` in `afterEach`.
 - **Pin the time zone to one that isn't UTC** (for example `Europe/Berlin`) in the Vitest config, so code that only works in UTC fails in tests, not for users.
-- Pure tests can opt out of jsdom with `// @vitest-environment node` at the top of the file. They run faster.
+- Pure tests can run without jsdom (a separate Vitest project for `.test.ts` files, or `// @vitest-environment node` at the top of the file). They run faster.
 - No snapshot tests for logic. Assert the values that matter.
 
 ---
@@ -169,8 +174,7 @@ What unit tests **cannot** show, and integration tests must cover instead: that 
 
 - Next to the file under test: `noteMapper.ts` → `noteMapper.test.ts`.
 - `describe` names the unit. `it` is a sentence describing the behavior: `it('keeps the selection when a note is deleted that was not selected')`.
-- Shared test data builders (`aNote({ title: 'x' })`) live in the feature, for example `src/features/notes/testing/noteFixtures.ts`. Shared builders for core types live in `src/core/testing/`.
-- Run: `npm test`, or `npx vitest <path>` while working.
+- Shared test data builders (`aNote({ title: 'x' })`) live in the feature, for example `src/features/<feature>/testing/`. Shared builders for core types live in `src/core/testing/`.
 
 ---
 
@@ -220,13 +224,16 @@ describe('toNote', () => {
 })
 ```
 
-Parse fixtures through the generated schema, so the mapper gets exactly what it gets in production. Don't unit-test the generated schemas themselves. Test only a schema the project wrote or extended (like an enum fallback).
+Parse fixtures through the generated schema, so the mapper gets exactly what it gets in production. Don't unit-test generated schemas themselves. Test only a schema the project wrote or extended (like an enum fallback).
 
 ---
 
 ## Optional verification — mutation testing
 
 Once the suite is green, a mutation-testing pass with Stryker (`@stryker-mutator/core` with the Vitest runner) is the strongest check that it is complete. Run it **only when the user asks for it**. If a mutant survives, either fix the test that should have caught it, or add a test for the missed break vector. A mutant that survives because the behavior isn't observable usually means the unit needs a new observation point.
+
+- Mutants inside Tailwind class strings (`className`, `cn()`, `cva()` arguments) say nothing about behavior. Ignore them in the configuration rather than writing tests for them.
+- Use incremental mode for repeated runs, so only changed code and tests are retested.
 
 ---
 

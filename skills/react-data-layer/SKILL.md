@@ -1,7 +1,7 @@
 ---
 name: react-data-layer
 description: |
-  Data layer for React SPAs that talk to a REST API described by an OpenAPI spec - a small fetch-based HTTP client in core/api, a same-origin API base path from validated environment config, Zod schemas and DTO types generated from the committed OpenAPI spec, feature API modules of plain async functions, mappers from DTOs to domain types, request bodies, path and query encoding, file uploads, AbortSignal support, and where each piece lives. Use this skill whenever calling an endpoint, adding an API function, syncing or regenerating the API contract, using a generated DTO schema, mapping API data to domain types, defining domain types, configuring the API base path or other environment variables, or touching the HTTP client. Trigger on phrases like "call the API", "add an endpoint", "API function", "fetch", "HTTP client", "request", "response", "DTO", "Zod schema", "OpenAPI", "spec", "api:sync", "api:generate", "generated", "parse the response", "mapper", "domain type", "base URL", "environment variable", "import.meta.env", "VITE_", "query parameters", "upload a file", "FormData", or "AbortSignal".
+  Data layer for React SPAs that talk to a REST API described by an OpenAPI spec - a small fetch-based HTTP client in core/api, a same-origin API base path from validated environment config, Zod schemas and DTO types generated from a committed copy of the OpenAPI spec, feature API modules of plain async functions, mappers from DTOs to domain types, request bodies, path and query encoding, file uploads, AbortSignal support, and where each piece lives. Use this skill whenever calling an endpoint, adding an API function, syncing or regenerating the API contract, using a generated DTO schema, mapping API data to domain types, defining domain types, configuring the API base path or other environment variables, or touching the HTTP client. Trigger on phrases like "call the API", "add an endpoint", "API function", "fetch", "HTTP client", "request", "response", "DTO", "Zod schema", "OpenAPI", "spec", "sync the spec", "regenerate the API", "generated", "parse the response", "mapper", "domain type", "base URL", "environment variable", "import.meta.env", "VITE_", "query parameters", "upload a file", "FormData", or "AbortSignal".
 ---
 
 # React Data Layer
@@ -21,9 +21,9 @@ description: |
 
 ```
 api/
-  openapi.json        # committed copy of the backend's spec (npm run api:sync)
+  openapi.json        # committed copy of the backend's spec
 src/core/api/
-  generated/          # generated Zod schemas and DTO types (npm run api:generate). Never edited
+  generated/          # generated Zod schemas and DTO types. Never edited
   config.ts           # validated environment config (API base path)
   httpClient.ts       # requestJson / requestVoid, auth header, error conversion
   DataError.ts        # see react-error-handling
@@ -40,21 +40,24 @@ src/features/notes/
 
 ## The API Contract
 
-The backend generates its OpenAPI spec from its controllers and DTOs and commits it as a snapshot in `app/src/test/resources/openapi/` of the backend repo at `/Users/philipplackner/IdeaProjects/cardigan`.
+The backend publishes an OpenAPI spec, ideally generated from its code and committed as a snapshot. The frontend keeps a copy in its own repo and generates code from it.
 
-| Step | Command | Result |
+| Step | Typical script | Result |
 |---|---|---|
-| Copy the backend's snapshot into this repo | `npm run api:sync` | `api/openapi.json` changes |
-| Generate schemas and types from the copy | `npm run api:generate` | `src/core/api/generated/` changes |
-| Fix what no longer compiles | `npm run typecheck` | mappers and API functions follow the new contract |
+| Copy the backend's spec into this repo | an `api:sync` script | `api/openapi.json` changes |
+| Generate schemas and types from the copy | an `api:generate` script | `src/core/api/generated/` changes |
+| Check that generated code matches the spec | an `api:check` script in the commit gate or CI | fails when someone edited generated code or forgot to regenerate |
+| Fix what no longer compiles | the type checker | mappers and API functions follow the new contract |
 
-- `api/openapi.json` and the generated folder are committed. The spec change and the regenerated code go into one commit.
-- **Never edit generated files.** They are excluded from oxlint and Prettier. A wrong schema is fixed in the backend, synced and regenerated.
+- The spec copy and the generated folder are committed. The spec change and the regenerated code go into one commit.
+- **Never edit generated files.** Exclude them from ESLint and Prettier. A wrong schema is fixed in the backend, synced and regenerated.
 - **Never invent an endpoint, field, enum value or error code.** If the spec doesn't contain what a screen needs, the backend doesn't offer it yet. Stop and say what's missing.
-- The generator is configured so that every component schema `X` in the spec becomes a Zod schema `xSchema` and a type `X`: `NoteDto` → `noteDtoSchema` + `NoteDto`, `CreateNoteRequest` → `createNoteRequestSchema` + `CreateNoteRequest`.
+- Use a generator that emits Zod schemas and TS types without an SDK (for example `@hey-api/openapi-ts` with only its TypeScript and Zod plugins). Pin its version exactly, so the output doesn't change between installs.
+- Configure it so every component schema `X` becomes a Zod schema `xSchema` and a type `X`: `NoteDto` → `noteDtoSchema` + `NoteDto`, `CreateNoteRequest` → `createNoteRequestSchema` + `CreateNoteRequest`.
 - Generated object schemas strip unknown keys (`z.object`, not `z.strictObject`), so a new field in a response doesn't break the app.
-- Kotlin nullability on the backend is the contract: a non-null property is required, a nullable one is `.nullable()`. The generated schema reflects that exactly.
-- UUIDs are strings with `format: uuid`. Instants are strings with `format: date-time` in UTC. Both stay strings in DTOs and are turned into domain values in the mapper.
+- The backend's nullability is the contract: a required property is required, a nullable one is `.nullable()`. The generated schema reflects that exactly.
+- UUIDs are strings with `format: uuid`. Instants are strings with `format: date-time`. Both stay strings in DTOs and are turned into domain values in the mapper.
+- `int64` values come through as `number` only if they stay below `Number.MAX_SAFE_INTEGER`. IDs that can be larger must be strings in the spec.
 
 ---
 
@@ -62,14 +65,14 @@ The backend generates its OpenAPI spec from its controllers and DTOs and commits
 
 Vite exposes variables prefixed with `VITE_` through `import.meta.env`. They are compiled into the bundle, so every user can read them. Never put a secret there (see **react-security**).
 
-The app and the API share one origin (see **react-routing**), so the API base is a path, `/api/v1`. Tests use an absolute fake origin so MSW handlers match exactly.
+When the app and the API share one origin (see **react-routing**), the API base is a path such as `/api`. Tests use an absolute fake origin so MSW handlers match exactly.
 
 ```ts
 // src/vite-env.d.ts
 /// <reference types="vite/client" />
 
 // Module augmentation only works with an interface.
-// oxlint-disable-next-line typescript/consistent-type-definitions
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL: string
 }
@@ -88,12 +91,13 @@ export const apiBaseUrl = env.VITE_API_BASE_URL.replace(/\/$/, '')
 
 | File | `VITE_API_BASE_URL` |
 |---|---|
-| `.env` (committed) | `/api/v1` |
-| `.env.test` (committed) | `http://api.test/api/v1` |
+| `.env` (committed) | `/api` |
+| `.env.test` (committed) | `http://api.test/api` |
 
 - Parsing at startup fails fast with a clear error when a variable is missing, instead of requests going to `undefined/notes`.
 - A path must start with a single `/`. `//host` would be a protocol-relative URL to another site.
 - Local overrides go in `.env.local` (git-ignored).
+- Build-time settings that only Vite's config needs (like the dev proxy target) use a name without the `VITE_` prefix, so they never end up in the bundle.
 
 ---
 
@@ -178,7 +182,7 @@ export const noteDtoSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   body: z.string(),
-  color: noteColorDtoSchema,
+  color: z.string(),
   updatedAt: z.iso.datetime({ offset: true }),
   archivedAt: z.iso.datetime({ offset: true }).nullable(),
 })
@@ -192,7 +196,9 @@ export type CreateNoteRequest = {
 
 - **Response schemas** are passed to `requestJson`. A list endpoint uses `z.array(noteDtoSchema)` in the API function.
 - **Request bodies** use the generated request types. They're built by our own code from typed values, so they aren't validated at runtime.
-- **Enums from the API** are strict in the generated schema, so an unknown value fails as `serialization`. The backend treats enum changes as contract changes. If a field must survive an unknown value, extend the schema in the feature's API function, for example `noteDtoSchema.extend({ color: noteColorDtoSchema.catch('BLUE') })`, and say why in a short comment.
+- **Enums in responses must survive unknown values.** A backend that adds a value must not break every screen that reads the field. Pick one approach per project and use it everywhere:
+  - Loosen response enums to `string` before generating (a small pre-processing step on the spec in memory), and let the mapper map known values to the domain union and choose the fallback for unknown ones. Enums used only in requests stay strict.
+  - Or keep them strict in the generated code and extend the schema where it's used: `noteDtoSchema.extend({ color: noteColorDtoSchema.catch('BLUE') })`, with a short comment saying why.
 - **Never copy a generated schema** into a feature to change it. Extend it where it's used, or fix the spec.
 
 ---
@@ -201,7 +207,7 @@ export type CreateNoteRequest = {
 
 ```ts
 // src/features/notes/types.ts
-export type NoteColor = 'red' | 'green' | 'blue'
+export type NoteColor = 'red' | 'green' | 'blue' | 'unknown'
 
 export type Note = {
   id: string
@@ -222,10 +228,22 @@ export function toNote(dto: NoteDto): Note {
     id: dto.id,
     title: dto.title,
     body: dto.body,
-    color: dto.color,
+    color: toNoteColor(dto.color),
     updatedAt: new Date(dto.updatedAt),
     archivedAt: dto.archivedAt === null ? null : new Date(dto.archivedAt),
   }
+}
+
+function toNoteColor(value: string): NoteColor {
+  switch (value) {
+    case 'RED':
+      return 'red'
+    case 'GREEN':
+      return 'green'
+    case 'BLUE':
+      return 'blue'
+  }
+  return 'unknown'
 }
 
 export function toCreateNoteRequest(values: NoteFormValues): CreateNoteRequest {
@@ -294,9 +312,9 @@ export async function deleteNote(noteId: string): Promise<void> {
 ## Checklist: Adding an Endpoint
 
 - [ ] The endpoint exists in the backend's spec. If not, stop and say what's missing
-- [ ] `npm run api:sync` and `npm run api:generate` run, spec and generated code committed together
+- [ ] Spec synced and code regenerated, spec and generated code committed together
 - [ ] Domain type in the feature's `types.ts` (or reuse an existing one)
-- [ ] Mapper in `api/<model>Mapper.ts` from the generated DTO type, with unit tests for null values and edge cases
+- [ ] Mapper in `api/<model>Mapper.ts` from the generated DTO type, with unit tests for null values, unknown enum values and other edge cases
 - [ ] API function in `api/<feature>Api.ts` using `requestJson`/`requestVoid`, path params encoded, signal forwarded
 - [ ] Query options or mutation in `api/<feature>Queries.ts` (see **react-server-state**)
 - [ ] MSW handler for the endpoint in the feature's tests (see **react-integration-testing**)

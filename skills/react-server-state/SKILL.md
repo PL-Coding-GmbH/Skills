@@ -148,7 +148,7 @@ export function useDeleteNoteMutation() {
 
 ### Optimistic updates
 
-Only when the user needs instant feedback, like toggles, reordering or marking as done. Everything else waits for the server.
+Only when the user needs instant feedback, like toggles, reordering (drag & drop) or marking as done. Everything else waits for the server. Whether a change is optimistic is a product decision. If the design doesn't say, ask.
 
 ```ts
 export function useArchiveNoteMutation() {

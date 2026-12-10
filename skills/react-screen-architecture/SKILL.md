@@ -1,7 +1,7 @@
 ---
 name: react-screen-architecture
 description: |
-  Screen-level architecture for React SPAs - re-render behavior, state placement and co-location, derived state, when useEffect is allowed and what to use instead, Suspense boundaries, lists and keys, state that survives a reload, leaving a page with unsaved changes, responsive layout through the Figma breakpoints, keyboard-accessible drag and drop, automatic memoization by the React Compiler, hover and touch, focus and keyboard handling, document titles, and animations. This skill is about HOW screens are structured, not how individual components are built (see react-ui-components) or how the Root/Screen/view-model split works (see react-presentation-mvi). Use this skill whenever structuring a screen, deciding where state lives, adding a useEffect, fixing unnecessary re-renders, adding memoization, rendering lists, making a layout responsive, or adding animations. Trigger on phrases like "React Compiler", "drag and drop", "dnd-kit", "re-render", "performance", "useEffect", "useMemo", "useCallback", "memo", "derived state", "lift state", "Suspense", "key prop", "long list", "virtualize", "responsive", "breakpoint", "mobile layout", "matchMedia", "hover", "focus", "keyboard", "document title", "unsaved changes", "animation", "transition", or "prefers-reduced-motion".
+  Screen-level architecture for React SPAs - re-render behavior, state placement and co-location, derived state, when useEffect is allowed and what to use instead, Suspense boundaries, lists and keys, state that survives a reload, leaving a page with unsaved changes, responsive layout through the design's breakpoints, keyboard-accessible drag and drop, automatic memoization by the React Compiler, hover and touch, focus and keyboard handling, document titles, and animations. This skill is about HOW screens are structured, not how individual components are built (see react-ui-components) or how the Root/Screen/view-model split works (see react-presentation-mvi). Use this skill whenever structuring a screen, deciding where state lives, adding a useEffect, fixing unnecessary re-renders, adding memoization, rendering lists, making a layout responsive, or adding animations. Trigger on phrases like "React Compiler", "drag and drop", "dnd-kit", "re-render", "performance", "useEffect", "useMemo", "useCallback", "memo", "derived state", "lift state", "Suspense", "key prop", "long list", "virtualize", "responsive", "breakpoint", "mobile layout", "matchMedia", "hover", "focus", "keyboard", "document title", "unsaved changes", "animation", "transition", or "prefers-reduced-motion".
 ---
 
 # React Screen Architecture
@@ -17,8 +17,9 @@ Components render state and forward user input. Logic lives in reducers, view-mo
 A component re-renders when its state changes, when its parent re-renders, or when a context it reads changes. Re-rendering is cheap. What makes it expensive is a large subtree re-rendering on every keystroke or on every frame.
 
 - **Keep state as low in the tree as possible.** State used by one component lives in that component. Lift it only as far as the nearest component that needs it.
-- **No manual memoization.** The project runs the React Compiler, which memoizes components, values and callbacks automatically. Don't write `useMemo`, `useCallback` or `memo`. The one exception is a value that a non-React library compares by identity and the compiler can't see. Add a short comment saying why.
+- **No manual memoization.** The React Compiler memoizes components, values and callbacks automatically. Don't write `useMemo`, `useCallback` or `memo`. The one exception is a value that a non-React library compares by identity and the compiler can't see. Add a short comment saying why.
 - If the compiler skips a component (it bails out on code that breaks the Rules of React), fix the code instead of adding manual memoization.
+- If a project doesn't run the React Compiler, memoize only where a measurement shows a problem, not by default.
 - **Inputs don't re-render the screen.** Forms use React Hook Form's uncontrolled inputs (see **react-presentation-mvi**). A controlled input is only for a value the rest of the screen reacts to, like a search box.
 - **Context is not a state store.** A context value that changes often re-renders every consumer. App-wide contexts hold stable objects (the QueryClient, i18n), not changing UI state.
 
@@ -68,7 +69,7 @@ Valid uses: subscribing to a browser API (`resize`, `online`/`offline`, `matchMe
 - The route is the default boundary. Its `pendingComponent` shows while the loader and the code chunk load (see **react-routing**).
 - A secondary section that loads on its own (a sidebar, a "related items" panel) gets its own `<Suspense fallback={...}>` around a component that calls `useSuspenseQuery`, so it doesn't block the page.
 - Don't wrap every component in its own `Suspense`. Several spinners that appear and disappear one by one look worse than one.
-- Fallbacks are skeletons sized like the content, so the layout doesn't jump when data arrives.
+- Fallbacks are skeletons sized like the content, so the layout doesn't jump when data arrives. Use the loading states from the design.
 
 ---
 
@@ -81,18 +82,18 @@ Valid uses: subscribing to a browser API (`resize`, `online`/`offline`, `matchMe
 ```
 
 - `key` is a stable ID from the data. Never the array index for lists that can be reordered, filtered or edited, because React then reuses the wrong component state.
-- Long lists (hundreds of rows or more) are virtualized with TanStack Virtual. Don't virtualize short lists. It breaks the browser's find-in-page and adds complexity.
+- Long lists (hundreds of rows or more) are virtualized, for example with TanStack Virtual. Don't virtualize short lists. It breaks the browser's find-in-page and adds complexity.
 - Lists that load more pages use `useInfiniteQuery` (see **react-server-state**).
 
 ---
 
 ## Reloads and Leaving a Page
 
-The web has no process death, but every reload, every new tab and every shared link starts from the URL.
+Every reload, every new tab and every shared link starts from the URL.
 
 - **Survives a reload:** path and search params. Put filters, sort order, the selected tab and the open item there.
 - **Doesn't survive a reload:** reducer state, form input, scroll position within the page. That's fine for most state.
-- **Unsaved changes:** a form with significant user input uses TanStack Router's `useBlocker` to ask before navigating away, including on tab close.
+- **Unsaved changes:** a form with significant user input uses TanStack Router's `useBlocker` to ask before navigating away, including on tab close. How the prompt looks comes from the design.
 - Writing to the URL on every keystroke (a search box) uses `navigate({ search, replace: true })`, so each keystroke doesn't become a history entry.
 - Don't use `localStorage` to keep screen state unless the user expects it to persist (like a draft). Never store tokens or personal data there (see **react-security**).
 
@@ -106,13 +107,13 @@ Layout differences are CSS, not JavaScript:
 <div className="grid grid-cols-1 gap-4 tablet:grid-cols-2 desktop:grid-cols-3">
 ```
 
-The layouts come from the Figma frames at the three sizes: phone 390, tablet 834, desktop 1440. Compare all three before building a screen. Tablet landscape uses the desktop layout.
+The layouts come from the design's frames at each target size (typically phone, tablet and desktop). Compare every size before building a screen.
 
-- Tailwind is mobile-first: unprefixed classes are for the smallest size, and breakpoint prefixes add to them.
-- Use the breakpoints from the theme, `tablet` (640 px) and `desktop` (1024 px), which come from Figma Foundations. Never Tailwind's defaults, and never a width in a media query or `matchMedia` call outside the theme.
-- Read the window size in JavaScript (`matchMedia` through `useSyncExternalStore`) only when the component tree itself differs, for example a side navigation on large screens vs a bottom bar on small ones. Put that hook in `core/ui`.
-- Every interaction works with touch, mouse and keyboard. Nothing is only reachable on hover.
-- **Drag & drop** uses dnd-kit with its pointer, touch and **keyboard** sensors, plus screen reader announcements for pick up, move, drop and cancel. Keyboard users move items with Space, the arrow keys and Escape. Don't add another way to move items (like a "Move to…" menu) unless Figma designs it. Hover styles use the `hover:` variant, which Tailwind v4 already limits to devices that can hover.
+- Tailwind is mobile-first: unprefixed classes are for the smallest size, and breakpoint prefixes add to them. A design system may instead write the large size first and override with a `phone:` variant. Pick one direction per project and stay with it.
+- Use the breakpoints defined once in the theme, with names and values from the design. Never a width in a media query or `matchMedia` call outside the theme.
+- Read the window size in JavaScript (`matchMedia` through `useSyncExternalStore`) only when the component tree itself differs, for example a side navigation on large screens vs a bottom bar on small ones. Put that hook in `core/ui`. If possible, read the layout from the CSS instead of repeating the breakpoint numbers.
+- Every interaction works with touch, mouse and keyboard. Nothing is only reachable on hover. Hover styles use the `hover:` variant, which Tailwind v4 already limits to devices that can hover.
+- **Drag & drop** uses a library with pointer, touch and **keyboard** support plus screen reader announcements for pick up, move, drop and cancel (for example dnd-kit with its keyboard sensor). Keyboard users move items with Space, the arrow keys and Escape. Don't add another way to move items (like a "Move to…" menu) unless the design has one.
 - Test layouts at the breakpoint boundaries (one pixel below and at each breakpoint).
 
 ---
@@ -129,7 +130,7 @@ The layouts come from the Figma frames at the three sizes: phone 390, tablet 834
 
 ## Animations
 
-- Animate `transform` and `opacity` with CSS transitions or Tailwind's `transition-*` classes. They run on the compositor without layout or re-renders, like `graphicsLayer` in Compose.
+- Animate `transform` and `opacity` with CSS transitions or Tailwind's `transition-*` classes. They run on the compositor without layout or re-renders.
 - Don't animate `width`, `height`, `top` or `left`.
 - Don't drive animations with React state updated every frame.
 - Respect reduced motion: use the `motion-safe:` and `motion-reduce:` variants.
@@ -144,6 +145,6 @@ The layouts come from the Figma frames at the three sizes: phone 390, tablet 834
 - [ ] No manual memoization (the React Compiler handles it)
 - [ ] Lists keyed by stable IDs
 - [ ] Shareable and reload-relevant state in search params
-- [ ] Responsive through the theme's `tablet`/`desktop` classes, matching the Figma frames, works with touch and keyboard (drag & drop included)
+- [ ] Responsive through the theme's breakpoint variants, matching the design at every size, works with touch and keyboard (drag & drop included)
 - [ ] One `h1`, semantic elements, a translated page title
 - [ ] Animations use `transform`/`opacity` and respect reduced motion

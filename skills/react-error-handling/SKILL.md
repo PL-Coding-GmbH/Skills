@@ -1,7 +1,7 @@
 ---
 name: react-error-handling
 description: |
-  Error handling for React SPAs with a REST backend and TanStack Query/Router - the DataError class with a kind discriminant (string literal union, no enum), mapping HTTP statuses, network failures, timeouts and Zod parse failures to DataError in the HTTP client, letting AbortError through, API error codes, turning errors into translated messages with useErrorMessage, route error components with retry, notFound() for missing resources, mutation errors in screen state, validation with Zod instead of a Result type, typed failure unions for domain logic, and error reporting. Use this skill whenever defining or handling errors, mapping an HTTP status, showing an error message, adding an error page or retry, handling 404/409/401 cases, writing validation, or deciding whether to throw or return. Trigger on phrases like "error handling", "DataError", "error kind", "catch", "throw", "try/catch", "error message", "show an error", "retry", "error boundary", "errorComponent", "notFound", "404", "409", "conflict", "status code", "API error code", "problem details", "validation error", "safeParse", "Result type", or "error reporting".
+  Error handling for React SPAs with a REST backend and TanStack Query/Router - the DataError class with a kind discriminant (string literal union, no enum), mapping HTTP statuses, network failures, timeouts and Zod parse failures to DataError in the HTTP client, letting AbortError through, API error codes, turning errors into translated messages with useErrorMessage, route error components with retry, notFound() for missing resources, mutation errors in screen state, validation with Zod instead of a Result type, typed failure unions for domain logic, and error reporting. Use this skill whenever defining or handling errors, mapping an HTTP status, showing an error message, adding an error page or retry, handling 404/409/401/429 cases, writing validation, or deciding whether to throw or return. Trigger on phrases like "error handling", "DataError", "error kind", "catch", "throw", "try/catch", "error message", "show an error", "retry", "error boundary", "errorComponent", "notFound", "404", "409", "429", "conflict", "rate limit", "status code", "API error code", "problem details", "validation error", "safeParse", "Result type", or "error reporting".
 ---
 
 # React Error Handling
@@ -13,6 +13,7 @@ description: |
 - **Expected failures vs bugs.** A `DataError` is an expected failure the UI handles. Anything else (a `TypeError` in a mapper, a failed `JSON.parse` of our own data) is a bug. It goes to the nearest error boundary and gets reported.
 - **Users see translated messages, never `error.message`.**
 - **Validation is Zod, not a custom `Result`.** `safeParse` already returns a success/failure union, and React Hook Form consumes Zod schemas directly.
+- **Every error state needs a design.** If the design doesn't show how an error (rate limit, offline, not found) looks, ask before inventing one.
 
 ---
 
@@ -37,6 +38,7 @@ export type DataErrorKind =
 type DataErrorOptions = {
   status?: number
   code?: string
+  retryAfterSeconds?: number
   cause?: unknown
 }
 
@@ -45,6 +47,8 @@ export class DataError extends Error {
   readonly status: number | undefined
   /** Stable error code from the API body, if the API sends one. */
   readonly code: string | undefined
+  /** Seconds from the `Retry-After` header of a 429 or 503, if present. */
+  readonly retryAfterSeconds: number | undefined
 
   constructor(kind: DataErrorKind, options: DataErrorOptions = {}) {
     super(options.code ? `${kind} (${options.code})` : kind, { cause: options.cause })
@@ -52,6 +56,7 @@ export class DataError extends Error {
     this.kind = kind
     this.status = options.status
     this.code = options.code
+    this.retryAfterSeconds = options.retryAfterSeconds
   }
 }
 
@@ -60,7 +65,7 @@ export function isDataError(error: unknown): error is DataError {
 }
 ```
 
-- `kind` is a string literal union, not an `enum`. A `switch` over it is checked for exhaustiveness like a Kotlin `when` over an enum.
+- `kind` is a string literal union, not an `enum`. A `switch` over it without a `default` branch is checked for exhaustiveness.
 - No constructor parameter properties (`constructor(readonly kind ...)`). They aren't erasable syntax and fail with `erasableSyntaxOnly`.
 - Always pass the original error as `cause`. It shows up in the console and in error reports.
 
@@ -68,7 +73,7 @@ export function isDataError(error: unknown): error is DataError {
 
 ```ts
 // src/core/api/dataErrorFromResponse.ts
-// ProblemDetail (RFC 9457) with the backend's `code` extension.
+// Problem details (RFC 9457) with a `code` extension property.
 const errorBodySchema = z.object({ code: z.string().optional() })
 
 export async function dataErrorFromResponse(response: Response): Promise<DataError> {
@@ -76,6 +81,7 @@ export async function dataErrorFromResponse(response: Response): Promise<DataErr
   return new DataError(kindForStatus(response.status), {
     status: response.status,
     code: body.success ? body.data.code : undefined,
+    retryAfterSeconds: parseRetryAfter(response.headers.get('Retry-After')),
   })
 }
 
@@ -103,10 +109,10 @@ function kindForStatus(status: number): DataErrorKind {
 }
 ```
 
-The backend returns every error as ProblemDetail with a stable `code` property. Each operation in the OpenAPI spec lists the codes it can return. The schema stays this small on purpose: the HTTP client only needs `code`, and a malformed error body must never hide the status.
+Adjust the body schema to the error format the API actually uses. Keep it as small as possible on purpose: the HTTP client only needs the code, and a malformed error body must never hide the status.
 
-- Map only codes that the spec lists for that operation. Never invent a code.
-- A `429` (code `RATE_LIMIT_EXCEEDED`) comes with a `Retry-After` header. When a screen needs it, read the header in `dataErrorFromResponse` and store it on the `DataError`.
+- Map only codes that the API documents for that operation (in the OpenAPI spec, if it lists them). Never invent a code.
+- `parseRetryAfter` accepts both forms of the header (seconds and an HTTP date) and returns `undefined` for anything else.
 
 ### What the HTTP client converts
 
@@ -118,7 +124,7 @@ The backend returns every error as ProblemDetail with a stable `code` property. 
 | Response body isn't JSON, or fails the Zod schema | `serialization` |
 | `AbortError` (query cancelled) | **not converted**, rethrown as is |
 
-The `AbortError` exception is the web version of rethrowing `CancellationException`. TanStack Query cancels queries through the signal and expects to see its own abort.
+TanStack Query cancels queries through the signal and expects to see its own abort, so an `AbortError` must never become a `network` error.
 
 ---
 
@@ -170,8 +176,9 @@ errorMessage(state.saveError, { NOTE_TITLE_TAKEN: t('errors.titleTaken') })
 ```
 
 - The hook takes `unknown`, so it works with any caught value.
-- `DataError` is not registered as TanStack Query's global `defaultError` type. That would claim every query error is a `DataError`, but a bug in a mapper throws a plain `TypeError`. State types use `Error | null`, and code narrows with `isDataError` when it needs the `kind`.
+- Don't register `DataError` as TanStack Query's global `defaultError` type. That would claim every query error is a `DataError`, but a bug in a mapper throws a plain `TypeError`. State types use `Error | null`, and code narrows with `isDataError` when it needs the `kind`.
 - To react to a specific case in logic (not just show text), narrow first: `isDataError(error) && error.kind === 'conflict'`.
+- The message texts come from the design's copy. If there is none for a kind the screen can hit, ask.
 
 ---
 
@@ -202,8 +209,8 @@ export function PageError({ error }: ErrorComponentProps) {
   }, [queryErrorResetBoundary])
 
   return (
-    <main className="px-4 py-8">
-      <h1 className="type-page-title">{t('errors.title')}</h1>
+    <main>
+      <h1>{t('errors.title')}</h1>
       <p>{errorMessage(error)}</p>
       <Button onClick={() => router.invalidate()}>{t('errors.retry')}</Button>
     </main>
@@ -248,6 +255,7 @@ export type MoveNoteResult =
 ## Reporting
 
 - Report unexpected errors (anything that isn't a `DataError`, plus `DataError` of kind `serialization` and `server`) from two places: the route error component and the `QueryCache`/`MutationCache` `onError`. Don't add `try/catch` blocks just to report.
+- Until the project has an error reporting service, these points log to the console in development only. Don't add a reporting SDK without asking.
 - Never put tokens, request bodies or personal data into error reports or `console` output.
 
 ---
@@ -270,7 +278,7 @@ export type MoveNoteResult =
 ## Checklist: Handling a New Failure Case
 
 - [ ] The HTTP client produces the right `kind` for it (and `code`, if the API sends one)
-- [ ] There is a translated message for the kind, or for the feature's error code
+- [ ] There is a translated message for the kind, or for the feature's error code, taken from the design
 - [ ] It is handled at the right level: route error component, inline section, mutation state, or toast
 - [ ] A missing resource on a detail page renders not-found, not an error page
 - [ ] A test covers the failure, with MSW returning that status (see **react-integration-testing**)
