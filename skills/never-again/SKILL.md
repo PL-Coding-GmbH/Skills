@@ -91,13 +91,12 @@ reliably, with few false positives:
 1. **Make it impossible.** A type, visibility, sealed hierarchy, module
    boundary or API change, so the wrong code doesn't compile.
 2. **Turn on or configure an existing tool's built-in rule.** Before any
-   custom rule, go through the full list of built-in rules of each tool and
-   library the repo already uses (detekt, ktlint, ESLint and its plugins,
-   Android Lint, and so on), for the version the repo pins, including rules
-   that are off by default. A built-in rule that fits, even with some
-   configuration, always wins over a custom one. Only go to rung 3 when none
-   of them catches the pattern, and say in the proposal which ones you
-   checked.
+   custom rule, go through the full list of built-in rules of each linting
+   framework the repo already uses, and of its plugins, for the version the
+   repo pins, including rules that are off by default. A built-in rule that
+   fits, even with some configuration, always wins over a custom one. Only go
+   to rung 3 when none of them catches the pattern, and say in the proposal
+   which ones you checked.
 3. **A custom rule in a tool the repo already runs:** a linter rule plugin
    for single-file patterns, an architecture test framework for structure
    across files, a duplication threshold, a mutation or coverage threshold.
