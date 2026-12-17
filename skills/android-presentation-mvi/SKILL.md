@@ -10,7 +10,7 @@ description: |
  
 Every screen has:
 1. **State** — a single data class holding all UI state fields.
-2. **Action** (Intent) — a sealed interface of all user-triggered actions.
+2. **Action** (Intent) — a sealed interface for user actions that the ViewModel handles.
 3. **ViewModel** — holds `StateFlow<State>` and processes `Action`.
 4. **Event** *(optional)* — a sealed interface of one-time side effects the ViewModel needs to push to the UI. Only add this when needed (see [When to add Events](#event-one-time-side-effects-optional)).
  
@@ -38,8 +38,6 @@ _state.update { it.copy(isLoading = true) }
 ```kotlin
 sealed interface NoteListAction {
     data object OnRefreshClick : NoteListAction
-    data class OnNoteClick(val noteId: String) : NoteListAction
-    data class OnDeleteNote(val noteId: String) : NoteListAction
 }
 ```
  
@@ -129,8 +127,7 @@ class NoteListViewModel(
 
     fun onAction(action: NoteListAction) {
         when (action) {
-            is NoteListAction.OnRefreshClick -> loadNotes()
-            /* OnNoteClick is NOT handled here — the composable navigates directly on click */
+            NoteListAction.OnRefreshClick -> loadNotes()
         }
     }
 

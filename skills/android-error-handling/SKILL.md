@@ -213,21 +213,20 @@ suspend inline fun <reified Response : Any> HttpClient.delete(
 suspend inline fun <reified T> safeCall(
     execute: () -> HttpResponse
 ): Result<T, DataError.Network> {
-    val response = try {
-        execute()
+    return try {
+        responseToResult<T>(execute())
     } catch (e: UnresolvedAddressException) {
         e.printStackTrace()
-        return Result.Error(DataError.Network.NO_INTERNET)
+        Result.Error(DataError.Network.NO_INTERNET)
+    } catch (e: io.ktor.serialization.ContentConvertException) {
+        Result.Error(DataError.Network.SERIALIZATION)
     } catch (e: SerializationException) {
-        e.printStackTrace()
-        return Result.Error(DataError.Network.SERIALIZATION)
+        Result.Error(DataError.Network.SERIALIZATION)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         e.printStackTrace()
-        return Result.Error(DataError.Network.UNKNOWN)
+        Result.Error(DataError.Network.UNKNOWN)
     }
-
-    return responseToResult(response)
 }
 
 suspend inline fun <reified T> responseToResult(
@@ -246,11 +245,13 @@ suspend inline fun <reified T> responseToResult(
 }
 
 fun constructRoute(route: String): String {
-    return when {
-        route.contains(BuildConfig.BASE_URL) -> route
-        route.startsWith("/") -> BuildConfig.BASE_URL + route
-        else -> BuildConfig.BASE_URL + "/$route"
-    }
+    val base = BuildConfig.BASE_URL.trimEnd('/')
+    val path = route.substringBefore('?').substringBefore('#')
+    if (path == base || path.startsWith("$base/")) return route
+
+    // Accept relative paths, but reject other schemes and network-path references.
+    require(!path.startsWith("//") && ':' !in path.substringBefore('/'))
+    return "$base/${route.removePrefix("/")}"
 }
 ```
 
