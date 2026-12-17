@@ -239,14 +239,16 @@ fun `loading notes emits loading then notes`() = runTest {
 
 ## Testing events (one-time side effects)
 
+The fake returns a successful login, so the ViewModel emits an event. Test direct note navigation through the UI callback.
+
 ```kotlin
 @Test
-fun `clicking note emits NavigateToDetail`() = runTest {
-    val viewModel = NoteListViewModel(FakeNoteRepository())
+fun `successful login emits LoginSucceeded`() = runTest {
+    val viewModel = LoginViewModel(FakeAuthRepository())
 
     viewModel.events.test {
-        viewModel.onAction(NoteListAction.OnNoteClick("123"))
-        assertThat(awaitItem()).isEqualTo(NoteListEvent.NavigateToDetail("123"))
+        viewModel.onAction(LoginAction.OnLoginClick)
+        assertThat(awaitItem()).isEqualTo(LoginEvent.LoginSucceeded)
     }
 }
 ```
