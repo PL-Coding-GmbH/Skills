@@ -69,6 +69,8 @@ class RoomNoteDataSource(private val dao: NoteDao) : NoteLocalDataSource {
     override suspend fun getNotes(): Result<List<Note>, DataError.Local> {
         return try {
             Result.Success(dao.getAllNotes().map { it.toNote() })
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.Error(DataError.Local.UNKNOWN)
         }

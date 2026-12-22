@@ -245,11 +245,13 @@ suspend inline fun <reified T> responseToResult(
 }
 
 fun constructRoute(route: String): String {
-    return when {
-        route.contains(BuildKonfig.BASE_URL) -> route
-        route.startsWith("/") -> BuildKonfig.BASE_URL + route
-        else -> BuildKonfig.BASE_URL + "/$route"
-    }
+    val base = BuildKonfig.BASE_URL.trimEnd('/')
+    val path = route.substringBefore('?').substringBefore('#')
+    if (path == base || path.startsWith("$base/")) return route
+
+    // Accept relative paths, but reject other schemes and network-path references.
+    require(!path.startsWith("//") && ':' !in path.substringBefore('/'))
+    return "$base/${route.removePrefix("/")}"
 }
 ```
 
@@ -282,8 +284,9 @@ actual suspend fun <T> platformSafeCall(
     } catch (e: HttpRequestTimeoutException) {
         e.printStackTrace()
         Result.Error(DataError.Network.REQUEST_TIMEOUT)
+    } catch (e: io.ktor.serialization.ContentConvertException) {
+        Result.Error(DataError.Network.SERIALIZATION)
     } catch (e: SerializationException) {
-        e.printStackTrace()
         Result.Error(DataError.Network.SERIALIZATION)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
@@ -310,8 +313,9 @@ actual suspend fun <T> platformSafeCall(
     } catch (e: HttpRequestTimeoutException) {
         e.printStackTrace()
         Result.Error(DataError.Network.REQUEST_TIMEOUT)
+    } catch (e: io.ktor.serialization.ContentConvertException) {
+        Result.Error(DataError.Network.SERIALIZATION)
     } catch (e: SerializationException) {
-        e.printStackTrace()
         Result.Error(DataError.Network.SERIALIZATION)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
